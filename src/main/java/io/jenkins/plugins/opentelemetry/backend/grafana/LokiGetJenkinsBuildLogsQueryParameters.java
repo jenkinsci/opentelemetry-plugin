@@ -138,10 +138,14 @@ public class LokiGetJenkinsBuildLogsQueryParameters {
     }
 
     static class InstantToEpochInNanos implements Function<Instant, Long> {
+        /**
+         * {@link Instant#getNano()} is the full nano-of-second, so it must be added to the epoch seconds, not to
+         * the epoch millis (which already contain the millisecond part).
+         */
         @Override
         @Nonnull
         public Long apply(Instant instant) {
-            return TimeUnit.NANOSECONDS.convert(instant.toEpochMilli(), TimeUnit.MILLISECONDS) + instant.getNano();
+            return Math.addExact(TimeUnit.SECONDS.toNanos(instant.getEpochSecond()), instant.getNano());
         }
     }
 }
