@@ -8,6 +8,7 @@ package io.jenkins.plugins.opentelemetry.init;
 import hudson.Extension;
 import io.jenkins.plugins.opentelemetry.api.OpenTelemetryLifecycleListener;
 import io.jenkins.plugins.opentelemetry.api.ReconfigurableOpenTelemetry;
+import io.opentelemetry.api.OpenTelemetry;
 import io.opentelemetry.instrumentation.runtimemetrics.java17.JfrFeature;
 import io.opentelemetry.instrumentation.runtimemetrics.java17.RuntimeMetrics;
 import io.opentelemetry.sdk.autoconfigure.spi.ConfigProperties;
@@ -43,15 +44,19 @@ public class JvmMonitoringInitializer implements OpenTelemetryLifecycleListener 
         }
 
         LOGGER.log(Level.FINE, "Start monitoring Jenkins Controller JVM...");
-        // Use RuntimeMetrics (Java 17+) with experimental features enabled
-        // Combines JMX metrics (Java 8+) and JFR metrics (Java 17+)
-        runtimeMetrics = RuntimeMetrics.builder(openTelemetry)
-                .enableFeature(JfrFeature.BUFFER_METRICS)
-                .enableFeature(JfrFeature.CLASS_LOAD_METRICS)
-                .enableFeature(JfrFeature.CPU_UTILIZATION_METRICS)
-                .enableFeature(JfrFeature.GC_DURATION_METRICS)
-                .enableFeature(JfrFeature.MEMORY_POOL_METRICS)
-                .enableFeature(JfrFeature.THREAD_METRICS)
-                .build();
+        runtimeMetrics = buildRuntimeMetrics(openTelemetry);
+    }
+
+    /**
+     * JMX (Java 8+) collects class, CPU, GC, memory pool, thread and, with experimental telemetry, buffer pool
+     * metrics. The JFR features disabled by default ({@link JfrFeature#BUFFER_METRICS},
+     * {@link JfrFeature#CLASS_LOAD_METRICS}, {@link JfrFeature#CPU_UTILIZATION_METRICS},
+     * {@link JfrFeature#GC_DURATION_METRICS}, {@link JfrFeature#MEMORY_POOL_METRICS} and
+     * {@link JfrFeature#THREAD_METRICS}) produce the same metric names, so they are left disabled to avoid
+     * exporting each of these metrics twice under the {@code runtime-telemetry-java8} and
+     * {@code runtime-telemetry-java17} scopes.
+     */
+    static RuntimeMetrics buildRuntimeMetrics(OpenTelemetry openTelemetry) {
+        return RuntimeMetrics.builder(openTelemetry).emitExperimentalTelemetry().build();
     }
 }
