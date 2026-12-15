@@ -19,6 +19,7 @@ import io.opentelemetry.exporter.otlp.http.logs.OtlpHttpLogRecordExporter;
 import io.opentelemetry.exporter.otlp.logs.OtlpGrpcLogRecordExporter;
 import io.opentelemetry.sdk.common.CompletableResultCode;
 import io.opentelemetry.sdk.logs.SdkLoggerProvider;
+import io.opentelemetry.sdk.logs.data.LogRecordData;
 import io.opentelemetry.sdk.logs.export.LogRecordExporter;
 import io.opentelemetry.sdk.logs.export.SimpleLogRecordProcessor;
 import java.io.IOException;
@@ -28,8 +29,10 @@ import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.time.Duration;
+import java.util.Collection;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -143,13 +146,36 @@ public final class AgentExportPathWarmUp {
 
     /**
      * Emit two log records, exported one at a time with the given exporter, then shut the exporter down.
+     * <p>
+     * Each export counts only when the result that {@link LogRecordExporter#export} returned for it succeeds. A
+     * {@link SimpleLogRecordProcessor#forceFlush()} is not enough: it only waits for the exports that are still
+     * pending, so an export that already failed would count as a success.
      *
      * @return the number of successful exports
      */
-    private static int export(LogRecordExporter exporter) {
+    static int export(LogRecordExporter exporter) {
         int successes = 0;
+        AtomicReference<CompletableResultCode> lastExport = new AtomicReference<>();
+        LogRecordExporter recordingExporter = new LogRecordExporter() {
+            @Override
+            public CompletableResultCode export(Collection<LogRecordData> logs) {
+                CompletableResultCode result = exporter.export(logs);
+                lastExport.set(result);
+                return result;
+            }
+
+            @Override
+            public CompletableResultCode flush() {
+                return exporter.flush();
+            }
+
+            @Override
+            public CompletableResultCode shutdown() {
+                return exporter.shutdown();
+            }
+        };
         SdkLoggerProvider loggerProvider = SdkLoggerProvider.builder()
-                .addLogRecordProcessor(SimpleLogRecordProcessor.create(exporter))
+                .addLogRecordProcessor(SimpleLogRecordProcessor.create(recordingExporter))
                 .build();
         try {
             io.opentelemetry.api.logs.Logger warmUpLogger = loggerProvider.get(AgentExportPathWarmUp.class.getName());
@@ -158,6 +184,7 @@ public final class AgentExportPathWarmUp {
             // first did not need. Concurrent exports would leave the handling of the responses (okhttp3.ResponseBody)
             // to the OkHttp threads after the warm-up
             for (int i = 0; i < 2; i++) {
+                lastExport.set(null);
                 warmUpLogger
                         .logRecordBuilder()
                         .setSeverity(Severity.INFO)
@@ -169,8 +196,10 @@ public final class AgentExportPathWarmUp {
                         .setContext(context)
                         .setTimestamp(System.currentTimeMillis(), TimeUnit.MILLISECONDS)
                         .emit();
-                CompletableResultCode result = loggerProvider.forceFlush().join(TIMEOUT_MILLIS, TimeUnit.MILLISECONDS);
-                if (result.isSuccess()) {
+                // the processor exports synchronously in emit(): no result means that the export threw
+                CompletableResultCode result = lastExport.get();
+                if (result != null
+                        && result.join(TIMEOUT_MILLIS, TimeUnit.MILLISECONDS).isSuccess()) {
                     successes++;
                 } else {
                     logger.log(Level.FINE, "OpenTelemetry export path warm-up: export " + (i + 1) + " failed");
