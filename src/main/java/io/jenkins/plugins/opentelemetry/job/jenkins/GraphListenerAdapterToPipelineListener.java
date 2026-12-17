@@ -120,6 +120,9 @@ public class GraphListenerAdapterToPipelineListener implements StepListener, Gra
 
     @Override
     public void notifyOfNewStep(@NonNull Step step, @NonNull StepContext context) {
+        if (!LOGGER.isLoggable(Level.FINE)) {
+            return;
+        }
         try {
             Run run = context.get(Run.class);
             FlowNode flowNode = context.get(FlowNode.class);
