@@ -75,18 +75,20 @@ class JvmMonitoringInitializerTest {
 
     @Test
     void jvmMetricsPreviouslyCollectedWithJfrAreStillExported() {
-        Set<String> names = metricNames(metricReader.collectAllMetrics());
-
         // jvm.gc.duration is left out: it is only recorded once a GC notification has been received
-        for (String expected : Set.of(
+        Set<String> expected = Set.of(
                 "jvm.buffer.memory.used",
                 "jvm.class.loaded",
                 "jvm.cpu.recent_utilization",
                 "jvm.memory.used",
                 "jvm.system.cpu.utilization",
-                "jvm.thread.count")) {
-            assertTrue(names.contains(expected), () -> expected + " is missing from " + names);
-        }
+                "jvm.thread.count");
+
+        // The JVM can report the CPU load as not yet available on the first reads, e.g. on Windows
+        await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> {
+            Set<String> names = metricNames(metricReader.collectAllMetrics());
+            assertTrue(names.containsAll(expected), () -> "Expected " + expected + " in " + names);
+        });
     }
 
     private static Set<String> metricNames(Collection<MetricData> metrics) {
