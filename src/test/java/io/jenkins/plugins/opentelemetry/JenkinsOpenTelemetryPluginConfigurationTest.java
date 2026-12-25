@@ -6,6 +6,7 @@ package io.jenkins.plugins.opentelemetry;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import hudson.util.FormValidation;
 import jenkins.model.GlobalConfiguration;
@@ -55,5 +56,38 @@ class JenkinsOpenTelemetryPluginConfigurationTest {
     void rejectsInvalidCharacters() {
         assertEquals(FormValidation.Kind.ERROR, configuration.doCheckIgnoredSteps("sh,with space").kind);
         assertEquals(FormValidation.Kind.ERROR, configuration.doCheckIgnoredSteps("sh;echo").kind);
+    }
+
+    @Test
+    void warnsWhenGrpcEndpointHasPath() {
+        FormValidation result = configuration.doCheckEndpoint("http://otel.example.com:4317/otel", "");
+        assertEquals(FormValidation.Kind.WARNING, result.kind);
+        assertTrue(result.getMessage().contains("gRPC"));
+    }
+
+    @Test
+    void pathWarningComesBeforeLocalhostWarning() {
+        FormValidation result = configuration.doCheckEndpoint("http://localhost:4317/otel", "");
+        assertEquals(FormValidation.Kind.WARNING, result.kind);
+        assertTrue(result.getMessage().contains("gRPC"));
+    }
+
+    @Test
+    void acceptsPathWithHttpProtobuf() {
+        FormValidation result = configuration.doCheckEndpoint(
+                "http://otel.example.com:4318/otel", "otel.exporter.otlp.protocol=http/protobuf");
+        assertEquals(FormValidation.Kind.OK, result.kind);
+    }
+
+    @Test
+    void acceptsGrpcEndpointWithoutPath() {
+        FormValidation result = configuration.doCheckEndpoint("http://otel.example.com:4317", "");
+        assertEquals(FormValidation.Kind.OK, result.kind);
+    }
+
+    @Test
+    void acceptsGrpcEndpointWithTrailingSlash() {
+        FormValidation result = configuration.doCheckEndpoint("http://otel.example.com:4317/", "");
+        assertEquals(FormValidation.Kind.OK, result.kind);
     }
 }

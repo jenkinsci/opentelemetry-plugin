@@ -725,7 +725,8 @@ public class JenkinsOpenTelemetryPluginConfiguration extends GlobalConfiguration
      * A scheme of https indicates a secure connection.
      * </p>
      */
-    public FormValidation doCheckEndpoint(@QueryParameter String endpoint) {
+    public FormValidation doCheckEndpoint(
+            @QueryParameter String endpoint, @QueryParameter String configurationProperties) {
         if (endpoint == null || endpoint.isEmpty()) {
             return FormValidation.ok();
         }
@@ -738,6 +739,19 @@ public class JenkinsOpenTelemetryPluginConfiguration extends GlobalConfiguration
         if (!"http".equals(endpointAsUrl.getScheme()) && !"https".equals(endpointAsUrl.getScheme())) {
             return FormValidation.error(
                     "Unsupported protocol '" + endpointAsUrl.getScheme() + "'. Expect 'https' or 'http' protocol.");
+        }
+        Properties properties = new Properties();
+        try {
+            properties.load(new StringReader(Objects.toString(configurationProperties, "")));
+        } catch (IOException e) {
+            LOGGER.log(Level.WARNING, "Exception parsing configuration properties", e);
+        }
+        String protocol = properties.getProperty("otel.exporter.otlp.protocol", "grpc");
+        String path = endpointAsUrl.getPath();
+        if (path != null && !path.isEmpty() && !path.equals("/") && protocol.equals("grpc")) {
+            return FormValidation.warning("The gRPC protocol does not support a path in the OTLP endpoint, but found '"
+                    + path + "'. Remove the path, or set `otel.exporter.otlp.protocol=http/protobuf` "
+                    + "in the configuration properties to use OTLP over HTTP.");
         }
         List<String> localhosts = Arrays.asList("localhost", "127.0.0.1", "0:0:0:0:0:0:0:1");
         for (String localhost : localhosts) {
